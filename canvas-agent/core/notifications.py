@@ -1,10 +1,15 @@
-"""Desktop notifications for new / due-soon / overdue assignments.
+"""Desktop notifications for assignments: "new", "due_soon" and "overdue"
+for incomplete work, plus "graded" when a score gets posted.
 
 Each (assignment, notification_type) pair is only sent once -- history is
 kept in the notification_log table so refreshing every 10 minutes doesn't
-spam the user. History for an assignment is cleared once it disappears
-from the incomplete list (see storage.database.clear_stale_notifications),
-so if it later becomes incomplete again it will re-notify.
+spam the user. History is cleared only once an assignment disappears from
+Canvas entirely, i.e. from both the incomplete list and the graded list
+(see storage.database.clear_stale_notifications, called from core.sync
+with the union of the two). An assignment that merely moves from
+incomplete to graded keeps its history, so its "graded" notification
+doesn't re-fire on every subsequent sync. If it does vanish and later
+comes back, it will notify again.
 """
 
 from datetime import datetime, timezone

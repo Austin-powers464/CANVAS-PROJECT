@@ -7,9 +7,10 @@ import customtkinter as ctk
 
 from core.grade_format import format_score
 
-_HIGH_COLOR = "#2ecc71"   # >= 90
-_MID_COLOR = "#f5a623"    # 70-89, or no score yet
-_LOW_COLOR = "#e5484d"    # < 70
+_HIGH_COLOR = "#2ecc71"    # >= 90
+_MID_COLOR = "#f5a623"     # 70-89, or a letter grade with the score hidden
+_LOW_COLOR = "#e5484d"     # < 70
+_NO_GRADE_COLOR = "gray"   # no course total posted at all
 
 
 def _grade_color(current_score: float | None) -> str:
@@ -28,15 +29,27 @@ class GradeSection(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
 
         score = course_grade.get("current_score")
-        letter = course_grade.get("current_grade") or "—"
-        header_text = f"{course_grade['course_name']} — {letter} ({score:.1f}%)" if score is not None \
-            else f"{course_grade['course_name']} — {letter}"
+        letter = course_grade.get("current_grade")
+        course_name = course_grade["course_name"]
+
+        if score is None and letter is None:
+            # Teachers can hide the course total, which nulls both fields.
+            # Say so plainly in a neutral colour rather than rendering an
+            # em-dash in amber, which reads as a 70-89 grade. This is about
+            # the course total only -- individual assignments below may well
+            # have scores.
+            header_text = f"{course_name} — no grade posted"
+            header_color = _NO_GRADE_COLOR
+        else:
+            header_text = f"{course_name} — {letter or '—'} ({score:.1f}%)" if score is not None \
+                else f"{course_name} — {letter}"
+            header_color = _grade_color(score)
 
         header = ctk.CTkLabel(
             self,
             text=header_text,
             font=ctk.CTkFont(size=13, weight="bold"),
-            text_color=_grade_color(score),
+            text_color=header_color,
             anchor="w",
         )
         header.grid(row=0, column=0, sticky="w", padx=10, pady=(8, 4))

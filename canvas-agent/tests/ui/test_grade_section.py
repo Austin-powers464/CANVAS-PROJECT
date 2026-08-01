@@ -1,5 +1,6 @@
 import customtkinter as ctk
 
+from ui import grade_section as grade_section_module
 from ui.grade_section import GradeSection
 
 
@@ -25,6 +26,52 @@ def test_grade_section_renders_header_and_rows():
         section.update_idletasks()
 
         assert len(section.winfo_children()) == 2  # header label + 1 assignment row
+    finally:
+        root.destroy()
+
+
+def test_grade_section_header_says_no_grade_posted_when_course_total_hidden():
+    """Teachers can hide the course total, in which case Canvas returns a
+    null score AND a null letter. That must not render as "Physics 101 - -"
+    in the amber colour that implies a 70-89 grade."""
+    root = _root()
+    try:
+        section = GradeSection(
+            root,
+            course_grade={
+                "course_id": 1001, "course_name": "Physics 101",
+                "current_score": None, "current_grade": None,
+            },
+            assignment_grades=[
+                {"name": "Lab Report 3", "score": 45, "points_possible": 50, "html_url": "https://x"},
+            ],
+        )
+        section.update_idletasks()
+
+        header = section.winfo_children()[0]
+        assert header.cget("text") == "Physics 101 — no grade posted"
+        assert header.cget("text_color") == grade_section_module._NO_GRADE_COLOR
+        assert header.cget("text_color") != grade_section_module._MID_COLOR
+    finally:
+        root.destroy()
+
+
+def test_grade_section_header_keeps_letter_when_only_score_is_hidden():
+    """A null score with a letter still present is a different state from
+    "no grade posted at all" -- keep showing the letter."""
+    root = _root()
+    try:
+        section = GradeSection(
+            root,
+            course_grade={
+                "course_id": 1001, "course_name": "Physics 101",
+                "current_score": None, "current_grade": "A-",
+            },
+            assignment_grades=[],
+        )
+        section.update_idletasks()
+
+        assert section.winfo_children()[0].cget("text") == "Physics 101 — A-"
     finally:
         root.destroy()
 
