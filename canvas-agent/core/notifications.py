@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from plyer import notification as plyer_notification
 
 from core import dates
+from core.grade_format import format_score
 from storage import database
 
 
@@ -57,6 +58,14 @@ def check_and_notify_grades(assignment_grades: list[dict]) -> None:
         if database.was_notification_sent(assignment_id, "graded"):
             continue
 
-        title_line = f'{grade["course_name"]}: {grade["name"]} — {grade["score"]}/{grade["points_possible"]}'
-        _send("New grade posted", title_line)
+        # An excused submission comes back graded with a null score. That's
+        # not a grade worth a toast -- but still log it, so it isn't
+        # re-evaluated on every subsequent sync.
+        if grade["score"] is not None:
+            title_line = (
+                f'{grade["course_name"]}: {grade["name"]} — '
+                f'{format_score(grade["score"], grade["points_possible"])}'
+            )
+            _send("New grade posted", title_line)
+
         database.mark_notification_sent(assignment_id, "graded", now_iso)

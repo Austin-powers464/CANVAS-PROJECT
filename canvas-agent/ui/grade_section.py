@@ -5,6 +5,8 @@ import webbrowser
 
 import customtkinter as ctk
 
+from core.grade_format import format_score
+
 _HIGH_COLOR = "#2ecc71"   # >= 90
 _MID_COLOR = "#f5a623"    # 70-89, or no score yet
 _LOW_COLOR = "#e5484d"    # < 70
@@ -51,7 +53,7 @@ class GradeSection(ctk.CTkFrame):
     def _add_assignment_row(self, row: int, assignment: dict) -> None:
         label = ctk.CTkLabel(
             self,
-            text=f'{assignment["name"]} — {assignment["score"]}/{assignment["points_possible"]}',
+            text=f'{assignment["name"]} — {format_score(assignment["score"], assignment["points_possible"])}',
             font=ctk.CTkFont(size=12),
             anchor="w",
             cursor="hand2",
