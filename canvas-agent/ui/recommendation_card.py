@@ -30,7 +30,7 @@ class RecommendationCard(ctk.CTkFrame):
 
         ctk.CTkLabel(
             self,
-            text=f'Due: {dates.format_due_label(assignment["due_at"])}',
+            text=dates.format_due_label(assignment["due_at"]),
             font=ctk.CTkFont(size=12),
             text_color="gray",
             anchor="w",
