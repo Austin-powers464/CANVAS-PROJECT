@@ -119,3 +119,55 @@ def test_sync_does_not_clear_notification_log_for_graded_assignments(db, monkeyp
     sync.sync_with_canvas(client=None)
 
     assert db.was_notification_sent(5002, "graded")
+
+
+def test_assignment_key_distinguishes_canvas_and_manual():
+    canvas_dict = {"canvas_assignment_id": 42}
+    manual_dict = {"is_manual": True, "manual_id": 42}
+
+    assert sync.assignment_key(canvas_dict) == 42
+    assert sync.assignment_key(manual_dict) == -42
+    assert sync.assignment_key(canvas_dict) != sync.assignment_key(manual_dict)
+
+
+def test_merge_manual_assignments_combines_and_sorts(db):
+    db.add_manual_assignment("Worksheet 4", "Chemistry", "2026-08-02T00:00:00Z")
+
+    canvas_incomplete = [
+        {
+            "canvas_assignment_id": 5001,
+            "course_id": 1001,
+            "course_name": "Physics 101",
+            "name": "Lab Report 4",
+            "due_at": "2026-08-10T00:00:00Z",
+            "html_url": "https://canvas.example.edu/x",
+            "submission_status": "not_started",
+            "priority_score": 0,
+            "last_checked": "2026-08-01T00:00:00+00:00",
+        }
+    ]
+
+    merged = sync.merge_manual_assignments(canvas_incomplete)
+
+    assert [a["name"] for a in merged] == ["Worksheet 4", "Lab Report 4"]
+    manual_entry = merged[0]
+    assert manual_entry["is_manual"] is True
+    assert isinstance(manual_entry["manual_id"], int)
+    assert manual_entry["course_name"] == "Chemistry"
+    assert manual_entry["html_url"] is None
+
+
+def test_sync_with_canvas_merges_manual_assignments_without_persisting_them(db, monkeypatch):
+    monkeypatch.setattr(sync, "get_active_courses", lambda client: [])
+    monkeypatch.setattr(sync, "get_assignments", lambda client, course_id: [])
+    monkeypatch.setattr(sync, "get_submission", lambda client, course_id, assignment_id: {})
+    monkeypatch.setattr(sync, "get_enrollment_grades", lambda client: [])
+
+    db.add_manual_assignment("Worksheet 4", "Chemistry", None)
+
+    result = sync.sync_with_canvas(client=None)
+
+    assert len(result["incomplete"]) == 1
+    assert result["incomplete"][0]["is_manual"] is True
+    # The manual entry must never reach the Canvas-owned assignments table.
+    assert db.get_all_assignments() == []

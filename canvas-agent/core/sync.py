@@ -70,6 +70,44 @@ def _sort_key(assignment: dict):
     return (due_at is None, due_at, -assignment["priority_score"])
 
 
+def _manual_assignment_to_dict(row) -> dict:
+    return {
+        "is_manual": True,
+        "manual_id": row["id"],
+        "course_id": None,
+        "course_name": row["course_name"],
+        "name": row["name"],
+        "due_at": row["due_at"],
+        "html_url": None,
+        "submission_status": "manual",
+        "priority_score": calculate_priority("manual", row["due_at"]),
+        "last_checked": row["created_at"],
+    }
+
+
+def merge_manual_assignments(canvas_incomplete: list[dict]) -> list[dict]:
+    """Combines the Canvas-sourced incomplete list with the student's own
+    manually-added (e.g. paper) assignments, sorted together. Manual
+    assignments never touch the `assignments` table (Canvas's own source-
+    of-truth cache) -- they live in a separate table and are merged in
+    here at read time instead, so a Canvas sync can never wipe them."""
+    manual = [_manual_assignment_to_dict(row) for row in database.get_active_manual_assignments()]
+    combined = canvas_incomplete + manual
+    combined.sort(key=_sort_key)
+    return combined
+
+
+def assignment_key(assignment: dict) -> int:
+    """A single identity for an assignment dict regardless of source, used
+    for completion-tracking and notification dedup so Canvas and manual
+    assignments share one id space without colliding: manual ids are
+    stored as negative numbers, since real Canvas assignment ids are
+    always positive."""
+    if assignment.get("is_manual"):
+        return -assignment["manual_id"]
+    return assignment["canvas_assignment_id"]
+
+
 def sync_with_canvas(client: CanvasClient | None = None) -> dict:
     """Fetch the current incomplete-assignment list and grades from Canvas
     and persist them to the local cache. Canvas is treated as the source of
@@ -107,7 +145,7 @@ def sync_with_canvas(client: CanvasClient | None = None) -> dict:
     database.replace_assignment_grades(assignment_grades)
 
     return {
-        "incomplete": incomplete,
+        "incomplete": merge_manual_assignments(incomplete),
         "course_grades": course_grades,
         "assignment_grades": assignment_grades,
     }
