@@ -1,6 +1,7 @@
 """A single assignment row shown in the main window."""
 
 import webbrowser
+from typing import Callable
 
 import customtkinter as ctk
 
@@ -23,9 +24,16 @@ def _urgency_color(due_at_str: str | None) -> str:
 
 
 class AssignmentCard(ctk.CTkFrame):
-    def __init__(self, master, assignment: dict, **kwargs):
+    def __init__(
+        self,
+        master,
+        assignment: dict,
+        on_toggle_manual_complete: Callable[[int], None] | None = None,
+        **kwargs,
+    ):
         super().__init__(master, corner_radius=8, **kwargs)
         self.assignment = assignment
+        self._on_toggle_manual_complete = on_toggle_manual_complete
 
         self.grid_columnconfigure(1, weight=1)
 
@@ -34,7 +42,10 @@ class AssignmentCard(ctk.CTkFrame):
         dot.grid(row=0, column=0, rowspan=2, padx=(10, 6), pady=8, sticky="n")
 
         course_label = ctk.CTkLabel(
-            self, text=assignment["course_name"], font=ctk.CTkFont(size=12, weight="bold"), anchor="w"
+            self,
+            text=assignment.get("course_name") or "Manual",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            anchor="w",
         )
         course_label.grid(row=0, column=1, sticky="w", pady=(8, 0))
 
@@ -50,17 +61,27 @@ class AssignmentCard(ctk.CTkFrame):
         )
         due_label.grid(row=2, column=1, sticky="w", pady=(0, 8))
 
-        open_button = ctk.CTkButton(
-            self, text="Open", width=60, height=24, command=self._open_in_canvas
-        )
-        open_button.grid(row=0, column=2, rowspan=3, padx=10, pady=8)
+        if assignment.get("is_manual"):
+            self.complete_checkbox = ctk.CTkCheckBox(
+                self, text="", width=24, command=self._handle_toggle_complete
+            )
+            self.complete_checkbox.grid(row=0, column=2, rowspan=3, padx=10, pady=8)
+        else:
+            open_button = ctk.CTkButton(
+                self, text="Open", width=60, height=24, command=self._open_in_canvas
+            )
+            open_button.grid(row=0, column=2, rowspan=3, padx=10, pady=8)
 
-        # Clicking anywhere on the card (not just the button) opens Canvas too.
-        for widget in (self, dot, course_label, name_label, due_label):
-            widget.bind("<Button-1>", lambda _event: self._open_in_canvas())
-            widget.configure(cursor="hand2")
+            # Clicking anywhere on the card (not just the button) opens Canvas too.
+            for widget in (self, dot, course_label, name_label, due_label):
+                widget.bind("<Button-1>", lambda _event: self._open_in_canvas())
+                widget.configure(cursor="hand2")
 
     def _open_in_canvas(self) -> None:
         url = self.assignment.get("html_url")
         if url:
             webbrowser.open(url)
+
+    def _handle_toggle_complete(self) -> None:
+        if self._on_toggle_manual_complete:
+            self._on_toggle_manual_complete(self.assignment["manual_id"])
