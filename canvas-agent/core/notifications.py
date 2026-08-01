@@ -47,3 +47,16 @@ def check_and_notify(assignments: list[dict], notify_within_hours: int = 24) -> 
             if not database.was_notification_sent(assignment_id, "due_soon"):
                 _send("Assignment due soon", f"{title_line} — {dates.format_due_label(assignment['due_at'])}")
                 database.mark_notification_sent(assignment_id, "due_soon", now_iso)
+
+
+def check_and_notify_grades(assignment_grades: list[dict]) -> None:
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    for grade in assignment_grades:
+        assignment_id = grade["canvas_assignment_id"]
+        if database.was_notification_sent(assignment_id, "graded"):
+            continue
+
+        title_line = f'{grade["course_name"]}: {grade["name"]} — {grade["score"]}/{grade["points_possible"]}'
+        _send("New grade posted", title_line)
+        database.mark_notification_sent(assignment_id, "graded", now_iso)
