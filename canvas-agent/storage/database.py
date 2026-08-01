@@ -184,7 +184,7 @@ def replace_course_grades(course_grades: list[dict]) -> None:
         conn.execute("DELETE FROM course_grades")
         conn.executemany(
             """
-            INSERT INTO course_grades (
+            INSERT OR REPLACE INTO course_grades (
                 course_id, course_name, current_score, current_grade, last_checked
             ) VALUES (:course_id, :course_name, :current_score, :current_grade, :last_checked)
             """,
@@ -205,7 +205,7 @@ def replace_assignment_grades(assignment_grades: list[dict]) -> None:
         conn.execute("DELETE FROM assignment_grades")
         conn.executemany(
             """
-            INSERT INTO assignment_grades (
+            INSERT OR REPLACE INTO assignment_grades (
                 canvas_assignment_id, course_id, course_name, name,
                 score, points_possible, grade, graded_at, html_url, last_checked
             ) VALUES (:canvas_assignment_id, :course_id, :course_name, :name,
