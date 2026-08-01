@@ -86,11 +86,19 @@ class CanvasAgentApp:
         try:
             if not is_mock_mode() and self.client is None:
                 raise RuntimeError("Canvas URL and access token are required. Open Settings to add them.")
-            assignments = sync_with_canvas(self.client)
+            sync_result = sync_with_canvas(self.client)
+            assignments = sync_result["incomplete"]
             newly_completed_names = self._track_completions(assignments)
             if self.notifications_enabled:
                 notifications.check_and_notify(assignments, self.notify_within_hours)
+                notifications.check_and_notify_grades(sync_result["assignment_grades"])
             self.window.after(0, lambda: self.window.set_assignments(assignments))
+            self.window.after(
+                0,
+                lambda: self.window.set_grades(
+                    sync_result["course_grades"], sync_result["assignment_grades"]
+                ),
+            )
             if newly_completed_names:
                 self.window.after(0, lambda: self.run_celebration(newly_completed_names))
         except Exception as error:
