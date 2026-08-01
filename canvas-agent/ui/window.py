@@ -224,7 +224,7 @@ class MainWindow(ctk.CTk):
         completing a manual assignment, so it can't overwrite the last
         sync's error banner with a misleading "Last updated" timestamp."""
         self._cached_assignments = assignments
-        if self._active_tab == "Assignments":
+        if self._active_tab in ("Assignments", "Recommend"):
             self._render_active_tab()
 
         self.refresh_button.configure(state="normal")
@@ -234,7 +234,7 @@ class MainWindow(ctk.CTk):
     def set_grades(self, course_grades: list[dict], assignment_grades: list[dict]) -> None:
         self._cached_course_grades = course_grades
         self._cached_assignment_grades = assignment_grades
-        if self._active_tab == "Grades":
+        if self._active_tab in ("Grades", "Recommend"):
             self._render_active_tab()
 
     def _handle_tab_change(self, value: str) -> None:
@@ -330,7 +330,7 @@ class MainWindow(ctk.CTk):
 
     def _handle_apply_time_available(self, text: str) -> None:
         text = text.strip()
-        self._time_available_minutes = int(text) if text.isdigit() else None
+        self._time_available_minutes = int(text) if text.isdecimal() and int(text) > 0 else None
         self._render_active_tab()
 
     def set_status(self, text: str) -> None:
