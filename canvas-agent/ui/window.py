@@ -34,6 +34,8 @@ class MainWindow(ctk.CTk):
         on_minimize_to_tray: Callable[[], None],
         on_open_settings: Callable[[], None],
         on_test_celebration: Callable[[], None],
+        on_add_manual_assignment: Callable[[], None],
+        on_toggle_manual_complete: Callable[[int], None],
         always_on_top: bool = False,
     ):
         super().__init__()
@@ -42,6 +44,8 @@ class MainWindow(ctk.CTk):
         self._on_minimize_to_tray = on_minimize_to_tray
         self._on_open_settings = on_open_settings
         self._on_test_celebration = on_test_celebration
+        self._on_add_manual_assignment = on_add_manual_assignment
+        self._on_toggle_manual_complete = on_toggle_manual_complete
 
         self._cached_assignments: list[dict] = []
         self._cached_course_grades: list[dict] = []
@@ -166,6 +170,11 @@ class MainWindow(ctk.CTk):
         )
         self.test_celebration_button.grid(row=0, column=3, padx=(4, 0))
 
+        self.add_manual_button = ctk.CTkButton(
+            header, text="+", width=32, fg_color="gray40", command=self._on_add_manual_assignment
+        )
+        self.add_manual_button.grid(row=0, column=4, padx=(4, 0))
+
         self.on_top_switch = ctk.CTkSwitch(header, text="Always on top", command=self._handle_on_top_toggle)
         self.on_top_switch.grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
         if self.attributes("-topmost"):
@@ -241,7 +250,11 @@ class MainWindow(ctk.CTk):
             return
 
         for assignment in self._cached_assignments:
-            AssignmentCard(self.list_frame, assignment).pack(fill="x", pady=4)
+            AssignmentCard(
+                self.list_frame,
+                assignment,
+                on_toggle_manual_complete=self._on_toggle_manual_complete,
+            ).pack(fill="x", pady=4)
 
     def _render_grades(self) -> None:
         if not self._cached_course_grades and not self._cached_assignment_grades:

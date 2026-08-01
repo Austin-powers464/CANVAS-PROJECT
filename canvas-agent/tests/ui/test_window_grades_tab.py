@@ -7,6 +7,8 @@ def _make_window():
         on_minimize_to_tray=lambda: None,
         on_open_settings=lambda: None,
         on_test_celebration=lambda: None,
+        on_add_manual_assignment=lambda: None,
+        on_toggle_manual_complete=lambda manual_id: None,
     )
     window.withdraw()
     return window
