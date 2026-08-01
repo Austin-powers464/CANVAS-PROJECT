@@ -9,6 +9,7 @@ import customtkinter as ctk
 
 from ui.assignment_card import AssignmentCard
 from ui.celebration_canvas import CelebrationCanvas
+from ui.grade_section import GradeSection
 from ui.slot_machine import SlotMachine, TOTAL_DURATION_MS as SLOT_MACHINE_DURATION_MS
 
 ctk.set_appearance_mode("dark")
@@ -41,6 +42,11 @@ class MainWindow(ctk.CTk):
         self._on_minimize_to_tray = on_minimize_to_tray
         self._on_open_settings = on_open_settings
         self._on_test_celebration = on_test_celebration
+
+        self._cached_assignments: list[dict] = []
+        self._cached_course_grades: list[dict] = []
+        self._cached_assignment_grades: list[dict] = []
+        self._active_tab = "Assignments"
 
         self.title("Canvas Assignments")
         self.geometry("380x520")
@@ -165,13 +171,15 @@ class MainWindow(ctk.CTk):
         if self.attributes("-topmost"):
             self.on_top_switch.select()
 
+        self.tab_selector = ctk.CTkSegmentedButton(
+            header, values=["Assignments", "Grades"], command=self._handle_tab_change
+        )
+        self.tab_selector.set("Assignments")
+        self.tab_selector.grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
+
     def _build_assignment_list(self) -> None:
         self.list_frame = ctk.CTkScrollableFrame(self, label_text="")
         self.list_frame.pack(fill="both", expand=True, padx=10, pady=10)
-
-        self.empty_label = ctk.CTkLabel(
-            self.list_frame, text="Nothing outstanding. 🎉", text_color="gray"
-        )
 
     def _build_footer(self) -> None:
         footer = ctk.CTkFrame(self, fg_color="transparent")
@@ -199,22 +207,57 @@ class MainWindow(ctk.CTk):
     #      background threads should go through app.py's `self.after`) ---
 
     def set_assignments(self, assignments: list[dict]) -> None:
-        for child in self.list_frame.winfo_children():
-            child.destroy()
-
-        if not assignments:
-            self.empty_label = ctk.CTkLabel(
-                self.list_frame, text="Nothing outstanding. \U0001F389", text_color="gray"
-            )
-            self.empty_label.pack(pady=20)
-            return
-
-        for assignment in assignments:
-            card = AssignmentCard(self.list_frame, assignment)
-            card.pack(fill="x", pady=4)
+        self._cached_assignments = assignments
+        if self._active_tab == "Assignments":
+            self._render_active_tab()
 
         self.refresh_button.configure(state="normal")
         self.set_status(f"Last updated: {datetime.now().strftime('%I:%M %p').lstrip('0')}")
+
+    def set_grades(self, course_grades: list[dict], assignment_grades: list[dict]) -> None:
+        self._cached_course_grades = course_grades
+        self._cached_assignment_grades = assignment_grades
+        if self._active_tab == "Grades":
+            self._render_active_tab()
+
+    def _handle_tab_change(self, value: str) -> None:
+        self._active_tab = value
+        self._render_active_tab()
+
+    def _render_active_tab(self) -> None:
+        for child in self.list_frame.winfo_children():
+            child.destroy()
+
+        if self._active_tab == "Grades":
+            self._render_grades()
+        else:
+            self._render_assignments()
+
+    def _render_assignments(self) -> None:
+        if not self._cached_assignments:
+            ctk.CTkLabel(
+                self.list_frame, text="Nothing outstanding. \U0001F389", text_color="gray"
+            ).pack(pady=20)
+            return
+
+        for assignment in self._cached_assignments:
+            AssignmentCard(self.list_frame, assignment).pack(fill="x", pady=4)
+
+    def _render_grades(self) -> None:
+        if not self._cached_course_grades:
+            ctk.CTkLabel(self.list_frame, text="No grades yet.", text_color="gray").pack(pady=20)
+            return
+
+        assignments_by_course: dict[int, list[dict]] = {}
+        for assignment in self._cached_assignment_grades:
+            assignments_by_course.setdefault(assignment["course_id"], []).append(assignment)
+
+        for course_grade in self._cached_course_grades:
+            GradeSection(
+                self.list_frame,
+                course_grade,
+                assignments_by_course.get(course_grade["course_id"], []),
+            ).pack(fill="x", pady=4)
 
     def set_status(self, text: str) -> None:
         self.status_label.configure(text=text)
