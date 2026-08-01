@@ -39,6 +39,9 @@ class CanvasAgentApp:
 
         self._stop_event = threading.Event()
         self._refresh_thread: threading.Thread | None = None
+        # Guards the completion-tracking baseline and the manual-assignment
+        # read that feeds it -- see _publish_assignments.
+        self._state_lock = threading.RLock()
         self.tray: TrayIcon | None = None
         # None means "no baseline yet" -- avoids celebrating on the very
         # first sync, or right after a mock/real mode switch where the
@@ -92,27 +95,44 @@ class CanvasAgentApp:
             if not is_mock_mode() and self.client is None:
                 raise RuntimeError("Canvas URL and access token are required. Open Settings to add them.")
             sync_result = sync_with_canvas(self.client)
-            assignments = sync_result["incomplete"]
-            self._last_canvas_incomplete = [a for a in assignments if not a.get("is_manual")]
-            newly_completed_names = self._track_completions(assignments)
+            canvas_incomplete = [a for a in sync_result["incomplete"] if not a.get("is_manual")]
+            assignments = self._publish_assignments(canvas_incomplete)
             if self.notifications_enabled:
                 notifications.check_and_notify(assignments, self.notify_within_hours)
                 notifications.check_and_notify_grades(
                     self._filter_new_grades(sync_result["assignment_grades"])
                 )
-            self.window.after(0, lambda: self.window.set_assignments(assignments))
             self.window.after(
                 0,
                 lambda: self.window.set_grades(
                     sync_result["course_grades"], sync_result["assignment_grades"]
                 ),
             )
-            if newly_completed_names:
-                self.window.after(0, lambda: self.run_celebration(newly_completed_names))
         except Exception as error:
             traceback.print_exc()
             message = str(error)
             self.window.after(0, lambda: self.window.show_error(message))
+
+    def _publish_assignments(
+        self, canvas_incomplete: list[dict], update_status: bool = True
+    ) -> list[dict]:
+        """Merges the given Canvas-sourced incomplete list with the current
+        manual-assignment table, tracks completions, and pushes the result
+        to the window. Re-reads manual assignments and updates the
+        completion baseline under a lock, since this is called from both
+        the background sync thread and the main thread (manual add/complete
+        actions) -- without the lock, a sync's queued UI update can publish
+        a snapshot that predates a concurrent local action, showing stale
+        data or firing a spurious/duplicate celebration."""
+        with self._state_lock:
+            self._last_canvas_incomplete = canvas_incomplete
+            merged = merge_manual_assignments(canvas_incomplete)
+            newly_completed_names = self._track_completions(merged)
+
+        self.window.after(0, lambda: self.window.set_assignments(merged, update_status=update_status))
+        if newly_completed_names:
+            self.window.after(0, lambda: self.run_celebration(newly_completed_names))
+        return merged
 
     def run_celebration(self, completed_names: list[str]) -> None:
         try:
@@ -166,12 +186,9 @@ class CanvasAgentApp:
         """Re-renders the Assignments tab from the last known Canvas data
         plus the current manual-assignment list, without hitting the
         Canvas API -- used right after adding or completing a manual
-        assignment."""
-        merged = merge_manual_assignments(self._last_canvas_incomplete)
-        newly_completed_names = self._track_completions(merged)
-        self.window.after(0, lambda: self.window.set_assignments(merged))
-        if newly_completed_names:
-            self.window.after(0, lambda: self.run_celebration(newly_completed_names))
+        assignment. Doesn't touch the "Last updated" status, since no sync
+        happened -- that would paper over a failed sync's error banner."""
+        self._publish_assignments(self._last_canvas_incomplete, update_status=False)
 
     def _background_loop(self) -> None:
         # First sync happens immediately; then wait, refresh, repeat.

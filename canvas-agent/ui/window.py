@@ -215,13 +215,18 @@ class MainWindow(ctk.CTk):
     # ---- public API (safe to call from the main thread only;
     #      background threads should go through app.py's `self.after`) ---
 
-    def set_assignments(self, assignments: list[dict]) -> None:
+    def set_assignments(self, assignments: list[dict], update_status: bool = True) -> None:
+        """`update_status=False` re-renders the list without claiming a sync
+        just happened -- used by the local-only refresh after adding or
+        completing a manual assignment, so it can't overwrite the last
+        sync's error banner with a misleading "Last updated" timestamp."""
         self._cached_assignments = assignments
         if self._active_tab == "Assignments":
             self._render_active_tab()
 
         self.refresh_button.configure(state="normal")
-        self.set_status(f"Last updated: {datetime.now().strftime('%I:%M %p').lstrip('0')}")
+        if update_status:
+            self.set_status(f"Last updated: {datetime.now().strftime('%I:%M %p').lstrip('0')}")
 
     def set_grades(self, course_grades: list[dict], assignment_grades: list[dict]) -> None:
         self._cached_course_grades = course_grades
