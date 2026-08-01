@@ -1,0 +1,80 @@
+from core import sync
+
+
+def _course(course_id, name):
+    return {"id": course_id, "name": name}
+
+
+def _assignment(assignment_id, course_id, name, due_at=None, points_possible=None):
+    return {
+        "id": assignment_id,
+        "course_id": course_id,
+        "name": name,
+        "due_at": due_at,
+        "points_possible": points_possible,
+        "html_url": f"https://canvas.example.edu/courses/{course_id}/assignments/{assignment_id}",
+        "submission_types": ["online_upload"],
+    }
+
+
+def test_sync_splits_incomplete_and_graded_assignments(db, monkeypatch):
+    monkeypatch.setattr(sync, "get_active_courses", lambda client: [_course(1001, "Physics 101")])
+    monkeypatch.setattr(
+        sync,
+        "get_assignments",
+        lambda client, course_id: [
+            _assignment(5001, 1001, "Lab Report 4", due_at="2026-08-05T23:59:00Z"),
+            _assignment(5002, 1001, "Lab Report 3", points_possible=50),
+        ],
+    )
+
+    def fake_get_submission(client, course_id, assignment_id):
+        if assignment_id == 5001:
+            return {"workflow_state": "unsubmitted"}
+        return {"workflow_state": "graded", "score": 45, "grade": "45", "graded_at": "2026-07-30T12:00:00Z"}
+
+    monkeypatch.setattr(sync, "get_submission", fake_get_submission)
+    monkeypatch.setattr(
+        sync,
+        "get_enrollment_grades",
+        lambda client: [{"course_id": 1001, "current_score": 91.4, "current_grade": "A-"}],
+    )
+
+    result = sync.sync_with_canvas(client=None)
+
+    incomplete_ids = {a["canvas_assignment_id"] for a in result["incomplete"]}
+    graded_ids = {a["canvas_assignment_id"] for a in result["assignment_grades"]}
+
+    assert incomplete_ids == {5001}
+    assert graded_ids == {5002}
+
+    graded_entry = result["assignment_grades"][0]
+    assert graded_entry["score"] == 45
+    assert graded_entry["points_possible"] == 50
+    assert result["course_grades"] == [{"course_id": 1001, "current_score": 91.4, "current_grade": "A-"}]
+
+
+def test_sync_persists_grades_to_database(db, monkeypatch):
+    monkeypatch.setattr(sync, "get_active_courses", lambda client: [_course(1001, "Physics 101")])
+    monkeypatch.setattr(
+        sync,
+        "get_assignments",
+        lambda client, course_id: [_assignment(5002, 1001, "Lab Report 3", points_possible=50)],
+    )
+    monkeypatch.setattr(
+        sync,
+        "get_submission",
+        lambda client, course_id, assignment_id: {
+            "workflow_state": "graded", "score": 45, "grade": "45", "graded_at": None
+        },
+    )
+    monkeypatch.setattr(
+        sync,
+        "get_enrollment_grades",
+        lambda client: [{"course_id": 1001, "current_score": 91.4, "current_grade": "A-"}],
+    )
+
+    sync.sync_with_canvas(client=None)
+
+    assert len(db.get_all_course_grades()) == 1
+    assert len(db.get_all_assignment_grades()) == 1

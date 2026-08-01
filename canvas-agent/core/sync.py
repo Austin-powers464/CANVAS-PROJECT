@@ -1,6 +1,6 @@
 """Orchestrates a full Canvas sync: courses -> assignments -> submissions ->
-status -> priority -> incomplete list. This is the one function the UI and
-background loop call.
+status -> priority -> incomplete list, plus course-level and per-assignment
+grades. This is the one function the UI and background loop call.
 """
 
 from datetime import datetime, timezone
@@ -9,42 +9,59 @@ from canvas.client import CanvasClient
 from canvas.courses import get_active_courses
 from canvas.assignments import get_assignments
 from canvas.submissions import get_submission
+from canvas.grades import get_enrollment_grades
 from core.priority import calculate_priority
-from core.status import determine_status, is_incomplete
+from core.status import AssignmentStatus, determine_status, is_incomplete
 from storage import database
 
 
-def build_incomplete_list(client: CanvasClient | None) -> list[dict]:
+def _build_sync_data(client: CanvasClient | None) -> tuple[list[dict], list[dict], dict[int, str]]:
     checked_at = datetime.now(timezone.utc).isoformat()
     incomplete = []
+    assignment_grades = []
+    course_names: dict[int, str] = {}
 
     for course in get_active_courses(client):
         course_id = course["id"]
         course_name = course.get("name") or course.get("course_code") or "Unknown Course"
+        course_names[course_id] = course_name
 
         for assignment in get_assignments(client, course_id):
             submission = get_submission(client, course_id, assignment["id"])
             status = determine_status(assignment, submission)
 
-            if not is_incomplete(status):
-                continue
+            if is_incomplete(status):
+                due_at = assignment.get("due_at")
+                incomplete.append(
+                    {
+                        "canvas_assignment_id": assignment["id"],
+                        "course_id": course_id,
+                        "course_name": course_name,
+                        "name": assignment.get("name") or "Untitled Assignment",
+                        "due_at": due_at,
+                        "html_url": assignment.get("html_url"),
+                        "submission_status": status,
+                        "priority_score": calculate_priority(status, due_at),
+                        "last_checked": checked_at,
+                    }
+                )
+            elif status == AssignmentStatus.GRADED:
+                assignment_grades.append(
+                    {
+                        "canvas_assignment_id": assignment["id"],
+                        "course_id": course_id,
+                        "course_name": course_name,
+                        "name": assignment.get("name") or "Untitled Assignment",
+                        "score": submission.get("score"),
+                        "points_possible": assignment.get("points_possible"),
+                        "grade": submission.get("grade"),
+                        "graded_at": submission.get("graded_at"),
+                        "html_url": assignment.get("html_url"),
+                        "last_checked": checked_at,
+                    }
+                )
 
-            due_at = assignment.get("due_at")
-            incomplete.append(
-                {
-                    "canvas_assignment_id": assignment["id"],
-                    "course_id": course_id,
-                    "course_name": course_name,
-                    "name": assignment.get("name") or "Untitled Assignment",
-                    "due_at": due_at,
-                    "html_url": assignment.get("html_url"),
-                    "submission_status": status,
-                    "priority_score": calculate_priority(status, due_at),
-                    "last_checked": checked_at,
-                }
-            )
-
-    return incomplete
+    return incomplete, assignment_grades, course_names
 
 
 def _sort_key(assignment: dict):
@@ -53,12 +70,35 @@ def _sort_key(assignment: dict):
     return (due_at is None, due_at, -assignment["priority_score"])
 
 
-def sync_with_canvas(client: CanvasClient | None = None) -> list[dict]:
-    """Fetch the current incomplete-assignment list from Canvas and persist
-    it to the local cache. Canvas is treated as the source of truth, so the
-    cache is fully rebuilt on every call rather than merged/diffed."""
-    incomplete = build_incomplete_list(client)
+def sync_with_canvas(client: CanvasClient | None = None) -> dict:
+    """Fetch the current incomplete-assignment list and grades from Canvas
+    and persist them to the local cache. Canvas is treated as the source of
+    truth, so the cache is fully rebuilt on every call rather than merged."""
+    incomplete, assignment_grades, course_names = _build_sync_data(client)
     incomplete.sort(key=_sort_key)
+    course_grades = get_enrollment_grades(client)
+
+    # get_enrollment_grades() only returns course_id/current_score/current_grade,
+    # but the course_grades table requires course_name (NOT NULL) and last_checked.
+    # Enrich a persistence-only copy so the returned course_grades stays exactly
+    # what Canvas reported, while the cache row is still fully populated.
+    checked_at = datetime.now(timezone.utc).isoformat()
+    persisted_course_grades = [
+        {
+            **grade,
+            "course_name": course_names.get(grade["course_id"], "Unknown Course"),
+            "last_checked": checked_at,
+        }
+        for grade in course_grades
+    ]
+
     database.replace_assignments(incomplete)
     database.clear_stale_notifications([a["canvas_assignment_id"] for a in incomplete])
-    return incomplete
+    database.replace_course_grades(persisted_course_grades)
+    database.replace_assignment_grades(assignment_grades)
+
+    return {
+        "incomplete": incomplete,
+        "course_grades": course_grades,
+        "assignment_grades": assignment_grades,
+    }
