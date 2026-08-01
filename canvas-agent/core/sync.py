@@ -92,8 +92,17 @@ def sync_with_canvas(client: CanvasClient | None = None) -> dict:
         for grade in get_enrollment_grades(client)
     ]
 
+    # Clear notification history for assignments that vanished from Canvas
+    # entirely (deleted, unenrolled, etc.), but not for ones that simply moved
+    # incomplete -> graded -- those are still tracked, just in the other list,
+    # and clearing their "graded" notification here would make Task 5's
+    # check_and_notify_grades re-fire on every subsequent sync.
+    tracked_ids = [a["canvas_assignment_id"] for a in incomplete] + [
+        a["canvas_assignment_id"] for a in assignment_grades
+    ]
+
     database.replace_assignments(incomplete)
-    database.clear_stale_notifications([a["canvas_assignment_id"] for a in incomplete])
+    database.clear_stale_notifications(tracked_ids)
     database.replace_course_grades(course_grades)
     database.replace_assignment_grades(assignment_grades)
 

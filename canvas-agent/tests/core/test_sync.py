@@ -85,3 +85,37 @@ def test_sync_persists_grades_to_database(db, monkeypatch):
 
     assert len(db.get_all_course_grades()) == 1
     assert len(db.get_all_assignment_grades()) == 1
+
+
+def test_sync_does_not_clear_notification_log_for_graded_assignments(db, monkeypatch):
+    # A graded assignment is never in `incomplete` (it lives in
+    # `assignment_grades` instead), so clear_stale_notifications must not
+    # treat "not in incomplete" as "vanished from Canvas" -- otherwise every
+    # sync wipes the "graded" notification history for every graded
+    # assignment and Task 5's check_and_notify_grades re-fires forever.
+    monkeypatch.setattr(sync, "get_active_courses", lambda client: [_course(1001, "Physics 101")])
+    monkeypatch.setattr(
+        sync,
+        "get_assignments",
+        lambda client, course_id: [_assignment(5002, 1001, "Lab Report 3", points_possible=50)],
+    )
+    monkeypatch.setattr(
+        sync,
+        "get_submission",
+        lambda client, course_id, assignment_id: {
+            "workflow_state": "graded", "score": 45, "grade": "45", "graded_at": "2026-07-30T12:00:00Z"
+        },
+    )
+    monkeypatch.setattr(
+        sync,
+        "get_enrollment_grades",
+        lambda client: [{"course_id": 1001, "current_score": 91.4, "current_grade": "A-"}],
+    )
+
+    sync.sync_with_canvas(client=None)
+    db.mark_notification_sent(5002, "graded", "2026-07-30T12:05:00Z")
+    assert db.was_notification_sent(5002, "graded")
+
+    sync.sync_with_canvas(client=None)
+
+    assert db.was_notification_sent(5002, "graded")
