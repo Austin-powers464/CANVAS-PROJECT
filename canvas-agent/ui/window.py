@@ -244,7 +244,7 @@ class MainWindow(ctk.CTk):
             AssignmentCard(self.list_frame, assignment).pack(fill="x", pady=4)
 
     def _render_grades(self) -> None:
-        if not self._cached_course_grades:
+        if not self._cached_course_grades and not self._cached_assignment_grades:
             ctk.CTkLabel(self.list_frame, text="No grades yet.", text_color="gray").pack(pady=20)
             return
 
@@ -252,11 +252,28 @@ class MainWindow(ctk.CTk):
         for assignment in self._cached_assignment_grades:
             assignments_by_course.setdefault(assignment["course_id"], []).append(assignment)
 
-        for course_grade in self._cached_course_grades:
+        course_grades_by_id = {c["course_id"]: c for c in self._cached_course_grades}
+
+        # /courses and /users/self/enrollments aren't guaranteed to return the
+        # same course set, so render the union: a graded assignment whose
+        # course has no enrollment entry still gets a section (without an
+        # overall percentage), and a course with no graded assignments still
+        # gets one (with its "No graded assignments yet" placeholder).
+        course_ids = list(course_grades_by_id) + [
+            course_id for course_id in assignments_by_course if course_id not in course_grades_by_id
+        ]
+
+        for course_id in course_ids:
+            course_grade = course_grades_by_id.get(course_id) or {
+                "course_id": course_id,
+                "course_name": assignments_by_course[course_id][0].get("course_name", "Unknown Course"),
+                "current_score": None,
+                "current_grade": None,
+            }
             GradeSection(
                 self.list_frame,
                 course_grade,
-                assignments_by_course.get(course_grade["course_id"], []),
+                assignments_by_course.get(course_id, []),
             ).pack(fill="x", pady=4)
 
     def set_status(self, text: str) -> None:
