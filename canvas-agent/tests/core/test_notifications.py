@@ -59,3 +59,59 @@ def test_check_and_notify_grades_is_per_assignment(db, monkeypatch):
     )
 
     assert len(sent) == 2
+
+
+def _manual_overdue_assignment(manual_id, course_name="Chemistry"):
+    return {
+        "is_manual": True,
+        "manual_id": manual_id,
+        "course_name": course_name,
+        "name": "Worksheet 4",
+        "due_at": "2020-01-01T00:00:00Z",
+        "html_url": None,
+    }
+
+
+def test_check_and_notify_handles_manual_assignments(db, monkeypatch):
+    sent = []
+    monkeypatch.setattr(notifications, "_send", lambda title, message: sent.append((title, message)))
+
+    notifications.check_and_notify([_manual_overdue_assignment(manual_id=5001)])
+
+    titles = [t for t, _ in sent]
+    assert "New incomplete assignment" in titles
+    assert "Assignment overdue" in titles
+    assert "Chemistry: Worksheet 4" in [m for _, m in sent if "Worksheet 4" in m][0]
+
+
+def test_manual_and_canvas_notifications_do_not_collide_on_shared_numeric_id(db, monkeypatch):
+    sent = []
+    monkeypatch.setattr(notifications, "_send", lambda title, message: sent.append((title, message)))
+
+    canvas_assignment = {
+        "canvas_assignment_id": 5001,
+        "course_name": "Physics 101",
+        "name": "Lab Report 4",
+        "due_at": "2020-01-01T00:00:00Z",
+        "html_url": "https://canvas.example.edu/x",
+    }
+    manual_assignment = _manual_overdue_assignment(manual_id=5001)
+
+    notifications.check_and_notify([canvas_assignment])
+    notifications.check_and_notify([manual_assignment])
+
+    # Both should have fired their own "new" + "overdue" pair -- the shared
+    # numeric id (5001) must not make the second call see the first as
+    # already notified.
+    assert len([t for t, m in sent if "Lab Report 4" in m]) == 2
+    assert len([t for t, m in sent if "Worksheet 4" in m]) == 2
+
+
+def test_check_and_notify_manual_assignment_without_course_name(db, monkeypatch):
+    sent = []
+    monkeypatch.setattr(notifications, "_send", lambda title, message: sent.append((title, message)))
+
+    notifications.check_and_notify([_manual_overdue_assignment(manual_id=9001, course_name=None)])
+
+    new_message = [m for t, m in sent if t == "New incomplete assignment"][0]
+    assert new_message == "Worksheet 4"

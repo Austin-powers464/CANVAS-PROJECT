@@ -18,6 +18,7 @@ from plyer import notification as plyer_notification
 
 from core import dates
 from core.grade_format import format_score
+from core.sync import assignment_key
 from storage import database
 
 
@@ -34,8 +35,9 @@ def check_and_notify(assignments: list[dict], notify_within_hours: int = 24) -> 
     now_iso = datetime.now(timezone.utc).isoformat()
 
     for assignment in assignments:
-        assignment_id = assignment["canvas_assignment_id"]
-        title_line = f'{assignment["course_name"]}: {assignment["name"]}'
+        assignment_id = assignment_key(assignment)
+        course_name = assignment.get("course_name")
+        title_line = f'{course_name}: {assignment["name"]}' if course_name else assignment["name"]
         due_at = dates.parse_due_at(assignment["due_at"])
 
         if not database.was_notification_sent(assignment_id, "new"):
