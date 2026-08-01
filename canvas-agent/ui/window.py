@@ -1,0 +1,229 @@
+"""The main always-open Canvas Assignments window."""
+
+import ctypes
+import ctypes.wintypes
+from datetime import datetime
+from typing import Callable
+
+import customtkinter as ctk
+
+from ui.assignment_card import AssignmentCard
+from ui.celebration_canvas import CelebrationCanvas
+from ui.slot_machine import SlotMachine, TOTAL_DURATION_MS as SLOT_MACHINE_DURATION_MS
+
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
+
+_CORNER_MARGIN = 16
+_SPI_GETWORKAREA = 0x0030
+
+
+def _get_work_area() -> tuple[int, int, int, int]:
+    """The screen area excluding the taskbar, so the window doesn't get
+    tucked behind or overlap it."""
+    rect = ctypes.wintypes.RECT()
+    ctypes.windll.user32.SystemParametersInfoW(_SPI_GETWORKAREA, 0, ctypes.byref(rect), 0)
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+class MainWindow(ctk.CTk):
+    def __init__(
+        self,
+        on_refresh_requested: Callable[[], None],
+        on_minimize_to_tray: Callable[[], None],
+        on_open_settings: Callable[[], None],
+        on_test_celebration: Callable[[], None],
+        always_on_top: bool = False,
+    ):
+        super().__init__()
+
+        self._on_refresh_requested = on_refresh_requested
+        self._on_minimize_to_tray = on_minimize_to_tray
+        self._on_open_settings = on_open_settings
+        self._on_test_celebration = on_test_celebration
+
+        self.title("Canvas Assignments")
+        self.geometry("380x520")
+        self.minsize(320, 300)
+        self.attributes("-topmost", always_on_top)
+
+        self.protocol("WM_DELETE_WINDOW", self._handle_close)
+
+        self._build_header()
+        self._build_assignment_list()
+        self._build_footer()
+
+        # Lock the window to a screen corner: pin it there now, and snap
+        # it back any time something tries to move it (e.g. a drag), while
+        # still allowing it to be resized.
+        self._corner_lock_enabled = True
+        self._pre_celebration_geometry: str | None = None
+        self._celebration_frame: ctk.CTkFrame | None = None
+        self.update_idletasks()
+        self._lock_to_corner()
+        self.bind("<Configure>", self._handle_configure)
+
+    # ---- corner locking ----------------------------------------------
+
+    def _lock_to_corner(self) -> None:
+        _, _, work_right, work_bottom = _get_work_area()
+        width, height = self.winfo_width(), self.winfo_height()
+        target_x = work_right - width - _CORNER_MARGIN
+        target_y = work_bottom - height - _CORNER_MARGIN
+        if (self.winfo_x(), self.winfo_y()) != (target_x, target_y):
+            self.geometry(f"+{target_x}+{target_y}")
+
+    def _handle_configure(self, event) -> None:
+        if event.widget is self and self._corner_lock_enabled:
+            self._lock_to_corner()
+
+    # ---- celebration mode ---------------------------------------------
+
+    def enter_celebration_mode(self) -> None:
+        self.show_and_focus()
+        self._pre_celebration_geometry = self.geometry()
+        self._corner_lock_enabled = False
+        self.attributes("-fullscreen", True)
+
+    def exit_celebration_mode(self) -> None:
+        self.attributes("-fullscreen", False)
+        if self._pre_celebration_geometry:
+            self.geometry(self._pre_celebration_geometry)
+        self._corner_lock_enabled = True
+        self.update_idletasks()
+        self._lock_to_corner()
+
+    def show_celebration(self, completed_names: list[str]) -> None:
+        """Takes over the window's normal content with the celebration
+        view: the dancing banana filling the background, a banner naming
+        what got completed, and a bonus slot-machine spin -- all inside
+        this same window rather than a separate overlay window."""
+        self.header_frame.pack_forget()
+        self.list_frame.pack_forget()
+        self.footer_frame.pack_forget()
+
+        self.update_idletasks()
+        width, height = self.winfo_width(), self.winfo_height()
+
+        self._celebration_frame = ctk.CTkFrame(self, fg_color="black")
+        self._celebration_frame.pack(fill="both", expand=True)
+
+        CelebrationCanvas(self._celebration_frame, width=width, height=height, active_ms=SLOT_MACHINE_DURATION_MS).place(
+            x=0, y=0, relwidth=1, relheight=1
+        )
+
+        message = ", ".join(completed_names) + " completed!"
+        ctk.CTkLabel(
+            self._celebration_frame,
+            text=message,
+            font=ctk.CTkFont(size=26, weight="bold"),
+            text_color="white",
+            fg_color="#1b1024",
+            corner_radius=12,
+            padx=24,
+            pady=12,
+            wraplength=min(width - 80, 800),
+        ).place(relx=0.5, rely=0.15, anchor="center")
+
+        # Bottom-center, clear of the banana in the middle of the frame.
+        SlotMachine(self._celebration_frame, width=315, height=210, scale=0.75).place(relx=0.5, rely=0.97, anchor="s")
+
+    def hide_celebration(self) -> None:
+        if self._celebration_frame is not None:
+            self._celebration_frame.destroy()
+            self._celebration_frame = None
+        self.header_frame.pack(fill="x", padx=10, pady=(10, 0))
+        self.list_frame.pack(fill="both", expand=True, padx=10, pady=10)
+        self.footer_frame.pack(fill="x", padx=10, pady=(0, 10))
+
+    # ---- layout ----------------------------------------------------
+
+    def _build_header(self) -> None:
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        self.header_frame = header
+        header.pack(fill="x", padx=10, pady=(10, 0))
+        header.grid_columnconfigure(0, weight=1)
+
+        title = ctk.CTkLabel(header, text="Canvas Assignments", font=ctk.CTkFont(size=16, weight="bold"))
+        title.grid(row=0, column=0, sticky="w")
+
+        self.refresh_button = ctk.CTkButton(header, text="Refresh", width=70, command=self._handle_refresh_click)
+        self.refresh_button.grid(row=0, column=1, padx=(4, 0))
+
+        self.settings_button = ctk.CTkButton(
+            header, text="⚙", width=32, fg_color="gray40", command=self._on_open_settings
+        )
+        self.settings_button.grid(row=0, column=2, padx=(4, 0))
+
+        self.test_celebration_button = ctk.CTkButton(
+            header, text="🎉", width=32, fg_color="gray40", command=self._on_test_celebration
+        )
+        self.test_celebration_button.grid(row=0, column=3, padx=(4, 0))
+
+        self.on_top_switch = ctk.CTkSwitch(header, text="Always on top", command=self._handle_on_top_toggle)
+        self.on_top_switch.grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        if self.attributes("-topmost"):
+            self.on_top_switch.select()
+
+    def _build_assignment_list(self) -> None:
+        self.list_frame = ctk.CTkScrollableFrame(self, label_text="")
+        self.list_frame.pack(fill="both", expand=True, padx=10, pady=10)
+
+        self.empty_label = ctk.CTkLabel(
+            self.list_frame, text="Nothing outstanding. 🎉", text_color="gray"
+        )
+
+    def _build_footer(self) -> None:
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        self.footer_frame = footer
+        footer.pack(fill="x", padx=10, pady=(0, 10))
+
+        self.status_label = ctk.CTkLabel(footer, text="Last updated: never", font=ctk.CTkFont(size=11), text_color="gray")
+        self.status_label.pack(side="left")
+
+    # ---- event handlers ---------------------------------------------
+
+    def _handle_refresh_click(self) -> None:
+        self.set_status("Refreshing...")
+        self.refresh_button.configure(state="disabled")
+        self._on_refresh_requested()
+
+    def _handle_on_top_toggle(self) -> None:
+        self.attributes("-topmost", bool(self.on_top_switch.get()))
+
+    def _handle_close(self) -> None:
+        self.withdraw()
+        self._on_minimize_to_tray()
+
+    # ---- public API (safe to call from the main thread only;
+    #      background threads should go through app.py's `self.after`) ---
+
+    def set_assignments(self, assignments: list[dict]) -> None:
+        for child in self.list_frame.winfo_children():
+            child.destroy()
+
+        if not assignments:
+            self.empty_label = ctk.CTkLabel(
+                self.list_frame, text="Nothing outstanding. \U0001F389", text_color="gray"
+            )
+            self.empty_label.pack(pady=20)
+            return
+
+        for assignment in assignments:
+            card = AssignmentCard(self.list_frame, assignment)
+            card.pack(fill="x", pady=4)
+
+        self.refresh_button.configure(state="normal")
+        self.set_status(f"Last updated: {datetime.now().strftime('%I:%M %p').lstrip('0')}")
+
+    def set_status(self, text: str) -> None:
+        self.status_label.configure(text=text)
+
+    def show_error(self, message: str) -> None:
+        self.set_status(f"Error: {message}")
+        self.refresh_button.configure(state="normal")
+
+    def show_and_focus(self) -> None:
+        self.deiconify()
+        self.lift()
+        self.focus_force()

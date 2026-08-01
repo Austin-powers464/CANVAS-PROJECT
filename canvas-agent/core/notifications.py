@@ -1,0 +1,49 @@
+"""Desktop notifications for new / due-soon / overdue assignments.
+
+Each (assignment, notification_type) pair is only sent once -- history is
+kept in the notification_log table so refreshing every 10 minutes doesn't
+spam the user. History for an assignment is cleared once it disappears
+from the incomplete list (see storage.database.clear_stale_notifications),
+so if it later becomes incomplete again it will re-notify.
+"""
+
+from datetime import datetime, timezone
+
+from plyer import notification as plyer_notification
+
+from core import dates
+from storage import database
+
+
+def _send(title: str, message: str) -> None:
+    try:
+        plyer_notification.notify(title=title, message=message, app_name="Canvas Agent", timeout=10)
+    except Exception:
+        # Notifications are a nice-to-have; never let a notification
+        # failure crash the sync loop.
+        pass
+
+
+def check_and_notify(assignments: list[dict], notify_within_hours: int = 24) -> None:
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    for assignment in assignments:
+        assignment_id = assignment["canvas_assignment_id"]
+        title_line = f'{assignment["course_name"]}: {assignment["name"]}'
+        due_at = dates.parse_due_at(assignment["due_at"])
+
+        if not database.was_notification_sent(assignment_id, "new"):
+            _send("New incomplete assignment", title_line)
+            database.mark_notification_sent(assignment_id, "new", now_iso)
+
+        if due_at is None:
+            continue
+
+        if dates.is_overdue(due_at):
+            if not database.was_notification_sent(assignment_id, "overdue"):
+                _send("Assignment overdue", f"{title_line} is overdue.")
+                database.mark_notification_sent(assignment_id, "overdue", now_iso)
+        elif 0 <= dates.hours_until_due(due_at) <= notify_within_hours:
+            if not database.was_notification_sent(assignment_id, "due_soon"):
+                _send("Assignment due soon", f"{title_line} — {dates.format_due_label(assignment['due_at'])}")
+                database.mark_notification_sent(assignment_id, "due_soon", now_iso)
