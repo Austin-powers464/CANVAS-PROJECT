@@ -135,7 +135,16 @@ def sync_with_canvas(client: CanvasClient | None = None) -> dict:
     # incomplete -> graded -- those are still tracked, just in the other list,
     # and clearing their "graded" notification here would make Task 5's
     # check_and_notify_grades re-fire on every subsequent sync.
-    tracked_ids = [a["canvas_assignment_id"] for a in incomplete] + [
+    #
+    # clear_stale_notifications deletes every row NOT in this list, so the ids
+    # must come from the fully merged list (Canvas + manual, keyed by
+    # assignment_key) -- otherwise each sync wipes the negative-keyed rows for
+    # still-active manual assignments and check_and_notify re-fires their
+    # "new"/"due_soon"/"overdue" toasts on every cycle. A manual assignment
+    # that gets completed drops out of the merged list and has its history
+    # cleared, which is harmless: there is no "un-complete" action.
+    merged = merge_manual_assignments(incomplete)
+    tracked_ids = [assignment_key(a) for a in merged] + [
         a["canvas_assignment_id"] for a in assignment_grades
     ]
 
@@ -145,7 +154,7 @@ def sync_with_canvas(client: CanvasClient | None = None) -> dict:
     database.replace_assignment_grades(assignment_grades)
 
     return {
-        "incomplete": merge_manual_assignments(incomplete),
+        "incomplete": merged,
         "course_grades": course_grades,
         "assignment_grades": assignment_grades,
     }

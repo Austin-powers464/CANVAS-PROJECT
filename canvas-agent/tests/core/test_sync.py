@@ -1,4 +1,4 @@
-from core import sync
+from core import notifications, sync
 
 
 def _course(course_id, name):
@@ -171,3 +171,30 @@ def test_sync_with_canvas_merges_manual_assignments_without_persisting_them(db, 
     assert result["incomplete"][0]["is_manual"] is True
     # The manual entry must never reach the Canvas-owned assignments table.
     assert db.get_all_assignments() == []
+
+
+def test_sync_does_not_clear_notification_log_for_active_manual_assignments(db, monkeypatch):
+    # clear_stale_notifications DELETEs every notification_log row whose id
+    # isn't in the tracked list -- including the negative-keyed rows written
+    # for manual assignments. If tracked_ids is built from the pure Canvas
+    # list only, every sync wipes manual assignments' notification history
+    # and the next check_and_notify re-fires "new"/"overdue" forever.
+    monkeypatch.setattr(sync, "get_active_courses", lambda client: [])
+    monkeypatch.setattr(sync, "get_assignments", lambda client, course_id: [])
+    monkeypatch.setattr(sync, "get_submission", lambda client, course_id, assignment_id: {})
+    monkeypatch.setattr(sync, "get_enrollment_grades", lambda client: [])
+
+    sent = []
+    monkeypatch.setattr(notifications, "_send", lambda title, message: sent.append((title, message)))
+
+    db.add_manual_assignment("Paper draft", "History", "2020-01-01T00:00:00Z")
+
+    for _ in range(2):
+        result = sync.sync_with_canvas(client=None)
+        notifications.check_and_notify(result["incomplete"], notify_within_hours=24)
+
+    titles = [title for title, _ in sent]
+    assert titles.count("New incomplete assignment") == 1
+    assert titles.count("Assignment overdue") == 1
+    assert titles.count("Assignment due soon") == 0
+    assert len(sent) == 2

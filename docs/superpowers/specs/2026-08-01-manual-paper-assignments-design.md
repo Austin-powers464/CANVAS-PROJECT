@@ -126,12 +126,18 @@ collision with zero schema changes. `check_and_notify` is extended to
 accept assignment dicts that carry `is_manual`/`manual_id` and picks the
 right id key accordingly; the message text is otherwise unchanged.
 
-Manual assignments are intentionally **not** included in
-`clear_stale_notifications`'s active-id list — there is no "un-complete"
-action (non-goal), so a completed manual assignment's notification_log rows
-simply become permanently unused rather than needing active clearing. This
-avoids extending that function's collision-prone id space further than
-necessary.
+Manual assignments **are** included in `clear_stale_notifications`'s
+tracked-id list, keyed by `assignment_key` (i.e. `-manual_id`). That
+function is a `DELETE ... WHERE canvas_assignment_id NOT IN (...)`, so
+omitting an id does not merely skip clearing it — it actively deletes it.
+`core.sync` therefore builds its tracked-id list from the fully **merged**
+(Canvas + manual) incomplete list, not the pure Canvas one. The result:
+an active manual assignment keeps its notification history across syncs,
+so `check_and_notify`'s dedup holds and its "new"/"due_soon"/"overdue"
+toasts fire once rather than once per refresh cycle. When a manual
+assignment is completed it drops out of `get_active_manual_assignments()`
+and thus out of the merged list, so its history is cleared on the next
+sync — harmless, since there is no "un-complete" action (non-goal).
 
 ## Testing
 
