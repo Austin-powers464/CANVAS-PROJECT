@@ -80,6 +80,7 @@ _MOCK_ASSIGNMENTS = {
             "due_at": _iso(timedelta(days=5)),
             "html_url": "https://canvas.example.edu/courses/1003/assignments/5006",
             "submission_types": ["online_text_entry"],
+            "points_possible": 50,
         },
         {
             "id": 5007,
@@ -101,9 +102,21 @@ _MOCK_SUBMISSIONS = {
     # already submitted -> should be filtered OUT of the incomplete list
     (1002, 5005): {"workflow_state": "submitted", "submitted_at": _iso(timedelta(days=-1))},
     # graded -> should be filtered OUT
-    (1003, 5006): {"workflow_state": "graded", "submitted_at": _iso(timedelta(days=-2))},
+    (1003, 5006): {
+        "workflow_state": "graded",
+        "submitted_at": _iso(timedelta(days=-2)),
+        "score": 45,
+        "grade": "45",
+        "graded_at": _iso(timedelta(days=-1)),
+    },
     (1003, 5007): {"workflow_state": "unsubmitted", "submitted_at": None},
 }
+
+_MOCK_ENROLLMENT_GRADES = [
+    {"course_id": 1001, "current_score": 91.4, "current_grade": "A-"},
+    {"course_id": 1002, "current_score": 84.2, "current_grade": "B"},
+    {"course_id": 1003, "current_score": 95.0, "current_grade": "A"},
+]
 
 
 def get_mock_courses() -> list[dict]:
@@ -116,3 +129,7 @@ def get_mock_assignments(course_id: int) -> list[dict]:
 
 def get_mock_submission(course_id: int, assignment_id: int) -> dict:
     return _MOCK_SUBMISSIONS.get((course_id, assignment_id), {"workflow_state": "unsubmitted", "submitted_at": None})
+
+
+def get_mock_enrollment_grades() -> list[dict]:
+    return _MOCK_ENROLLMENT_GRADES
