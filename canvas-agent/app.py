@@ -43,6 +43,7 @@ class CanvasAgentApp:
         # first sync, or right after a mock/real mode switch where the
         # assignment ID space changes out from under us.
         self._known_assignments: dict[int, dict] | None = None
+        self._known_graded_ids: set[int] | None = None
 
         self.window = MainWindow(
             on_refresh_requested=self.request_refresh,
@@ -91,7 +92,9 @@ class CanvasAgentApp:
             newly_completed_names = self._track_completions(assignments)
             if self.notifications_enabled:
                 notifications.check_and_notify(assignments, self.notify_within_hours)
-                notifications.check_and_notify_grades(sync_result["assignment_grades"])
+                notifications.check_and_notify_grades(
+                    self._filter_new_grades(sync_result["assignment_grades"])
+                )
             self.window.after(0, lambda: self.window.set_assignments(assignments))
             self.window.after(
                 0,
@@ -131,6 +134,18 @@ class CanvasAgentApp:
         self._known_assignments = current
         return newly_completed_names
 
+    def _filter_new_grades(self, assignment_grades: list[dict]) -> list[dict]:
+        """Returns only the grades that are new since the last sync, so a
+        fresh install doesn't fire a notification storm for a whole
+        semester's worth of already-posted grades."""
+        current_ids = {a["canvas_assignment_id"] for a in assignment_grades}
+        if self._known_graded_ids is None:
+            self._known_graded_ids = current_ids
+            return []
+        new_ids = current_ids - self._known_graded_ids
+        self._known_graded_ids = current_ids
+        return [a for a in assignment_grades if a["canvas_assignment_id"] in new_ids]
+
     def _background_loop(self) -> None:
         # First sync happens immediately; then wait, refresh, repeat.
         while not self._stop_event.is_set():
@@ -160,6 +175,7 @@ class CanvasAgentApp:
         self._load_settings_into_memory()
         self.client = self._build_client()
         self._known_assignments = None
+        self._known_graded_ids = None
         self.window.attributes("-topmost", self.always_on_top)
         self.request_refresh()
 
