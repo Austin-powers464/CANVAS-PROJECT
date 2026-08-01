@@ -8,6 +8,7 @@ user every refresh cycle).
 
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 
 from config import DATABASE_PATH, DEFAULT_SETTINGS
 
@@ -84,6 +85,18 @@ def init_db() -> None:
                 graded_at TEXT,
                 html_url TEXT,
                 last_checked TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS manual_assignments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                course_name TEXT,
+                due_at TEXT,
+                completed INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
             )
             """
         )
@@ -221,3 +234,30 @@ def get_all_assignment_grades() -> list[sqlite3.Row]:
             "SELECT * FROM assignment_grades ORDER BY course_id ASC, name ASC"
         )
         return cursor.fetchall()
+
+
+def add_manual_assignment(name: str, course_name: str | None, due_at: str | None) -> int:
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO manual_assignments (name, course_name, due_at, completed, created_at) "
+            "VALUES (?, ?, ?, 0, ?)",
+            (name, course_name, due_at, datetime.now(timezone.utc).isoformat()),
+        )
+        return cursor.lastrowid
+
+
+def get_active_manual_assignments() -> list[sqlite3.Row]:
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "SELECT * FROM manual_assignments WHERE completed = 0 "
+            "ORDER BY (due_at IS NULL), due_at ASC"
+        )
+        return cursor.fetchall()
+
+
+def mark_manual_assignment_complete(manual_id: int) -> None:
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE manual_assignments SET completed = 1 WHERE id = ?",
+            (manual_id,),
+        )
