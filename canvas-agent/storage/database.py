@@ -60,6 +60,33 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS course_grades (
+                course_id INTEGER PRIMARY KEY,
+                course_name TEXT NOT NULL,
+                current_score REAL,
+                current_grade TEXT,
+                last_checked TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS assignment_grades (
+                canvas_assignment_id INTEGER PRIMARY KEY,
+                course_id INTEGER NOT NULL,
+                course_name TEXT NOT NULL,
+                name TEXT NOT NULL,
+                score REAL,
+                points_possible REAL,
+                grade TEXT,
+                graded_at TEXT,
+                html_url TEXT,
+                last_checked TEXT
+            )
+            """
+        )
 
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -148,3 +175,49 @@ def clear_stale_notifications(active_assignment_ids: list[int]) -> None:
             f"DELETE FROM notification_log WHERE canvas_assignment_id NOT IN ({placeholders})",
             active_assignment_ids,
         )
+
+
+def replace_course_grades(course_grades: list[dict]) -> None:
+    """Rebuild the course_grades table from a fresh list fetched from
+    Canvas. Same full-rebuild approach as replace_assignments."""
+    with get_connection() as conn:
+        conn.execute("DELETE FROM course_grades")
+        conn.executemany(
+            """
+            INSERT INTO course_grades (
+                course_id, course_name, current_score, current_grade, last_checked
+            ) VALUES (:course_id, :course_name, :current_score, :current_grade, :last_checked)
+            """,
+            course_grades,
+        )
+
+
+def get_all_course_grades() -> list[sqlite3.Row]:
+    with get_connection() as conn:
+        cursor = conn.execute("SELECT * FROM course_grades ORDER BY course_name ASC")
+        return cursor.fetchall()
+
+
+def replace_assignment_grades(assignment_grades: list[dict]) -> None:
+    """Rebuild the assignment_grades table from a fresh list fetched from
+    Canvas. Same full-rebuild approach as replace_assignments."""
+    with get_connection() as conn:
+        conn.execute("DELETE FROM assignment_grades")
+        conn.executemany(
+            """
+            INSERT INTO assignment_grades (
+                canvas_assignment_id, course_id, course_name, name,
+                score, points_possible, grade, graded_at, html_url, last_checked
+            ) VALUES (:canvas_assignment_id, :course_id, :course_name, :name,
+                      :score, :points_possible, :grade, :graded_at, :html_url, :last_checked)
+            """,
+            assignment_grades,
+        )
+
+
+def get_all_assignment_grades() -> list[sqlite3.Row]:
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "SELECT * FROM assignment_grades ORDER BY course_id ASC, name ASC"
+        )
+        return cursor.fetchall()
