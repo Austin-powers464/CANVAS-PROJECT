@@ -198,3 +198,35 @@ def test_sync_does_not_clear_notification_log_for_active_manual_assignments(db, 
     assert titles.count("Assignment overdue") == 1
     assert titles.count("Assignment due soon") == 0
     assert len(sent) == 2
+
+
+def test_incomplete_assignment_carries_submission_types(db, monkeypatch):
+    monkeypatch.setattr(sync, "get_active_courses", lambda client: [_course(1001, "Physics 101")])
+    monkeypatch.setattr(
+        sync,
+        "get_assignments",
+        lambda client, course_id: [
+            {
+                "id": 5001,
+                "course_id": 1001,
+                "name": "Reading Quiz 3",
+                "due_at": None,
+                "html_url": "https://canvas.example.edu/x",
+                "submission_types": ["online_quiz"],
+            }
+        ],
+    )
+    monkeypatch.setattr(sync, "get_submission", lambda client, course_id, assignment_id: {"workflow_state": "unsubmitted"})
+    monkeypatch.setattr(sync, "get_enrollment_grades", lambda client: [])
+
+    result = sync.sync_with_canvas(client=None)
+
+    assert result["incomplete"][0]["submission_types"] == ["online_quiz"]
+
+
+def test_manual_assignment_has_empty_submission_types(db):
+    db.add_manual_assignment("Worksheet 4", "Chemistry", None)
+
+    merged = sync.merge_manual_assignments([])
+
+    assert merged[0]["submission_types"] == []
