@@ -76,25 +76,25 @@ def sync_with_canvas(client: CanvasClient | None = None) -> dict:
     truth, so the cache is fully rebuilt on every call rather than merged."""
     incomplete, assignment_grades, course_names = _build_sync_data(client)
     incomplete.sort(key=_sort_key)
-    course_grades = get_enrollment_grades(client)
 
     # get_enrollment_grades() only returns course_id/current_score/current_grade,
-    # but the course_grades table requires course_name (NOT NULL) and last_checked.
-    # Enrich a persistence-only copy so the returned course_grades stays exactly
-    # what Canvas reported, while the cache row is still fully populated.
+    # but the course_grades table requires course_name (NOT NULL), and the UI
+    # (Task 7) renders course_name too. Join in the course name resolved during
+    # the same course loop above, plus a last_checked timestamp, so the single
+    # enriched list is both what gets persisted and what callers get back.
     checked_at = datetime.now(timezone.utc).isoformat()
-    persisted_course_grades = [
+    course_grades = [
         {
             **grade,
             "course_name": course_names.get(grade["course_id"], "Unknown Course"),
             "last_checked": checked_at,
         }
-        for grade in course_grades
+        for grade in get_enrollment_grades(client)
     ]
 
     database.replace_assignments(incomplete)
     database.clear_stale_notifications([a["canvas_assignment_id"] for a in incomplete])
-    database.replace_course_grades(persisted_course_grades)
+    database.replace_course_grades(course_grades)
     database.replace_assignment_grades(assignment_grades)
 
     return {

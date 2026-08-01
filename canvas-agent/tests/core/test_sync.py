@@ -51,7 +51,14 @@ def test_sync_splits_incomplete_and_graded_assignments(db, monkeypatch):
     graded_entry = result["assignment_grades"][0]
     assert graded_entry["score"] == 45
     assert graded_entry["points_possible"] == 50
-    assert result["course_grades"] == [{"course_id": 1001, "current_score": 91.4, "current_grade": "A-"}]
+
+    assert len(result["course_grades"]) == 1
+    course_grade = result["course_grades"][0]
+    assert course_grade["course_id"] == 1001
+    assert course_grade["course_name"] == "Physics 101"
+    assert course_grade["current_score"] == 91.4
+    assert course_grade["current_grade"] == "A-"
+    assert "last_checked" in course_grade
 
 
 def test_sync_persists_grades_to_database(db, monkeypatch):
