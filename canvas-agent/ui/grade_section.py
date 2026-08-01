@@ -1,0 +1,62 @@
+"""One course's grade summary: overall grade header + graded assignment
+rows underneath it, shown in the main window's Grades tab."""
+
+import webbrowser
+
+import customtkinter as ctk
+
+_HIGH_COLOR = "#2ecc71"   # >= 90
+_MID_COLOR = "#f5a623"    # 70-89, or no score yet
+_LOW_COLOR = "#e5484d"    # < 70
+
+
+def _grade_color(current_score: float | None) -> str:
+    if current_score is None:
+        return _MID_COLOR
+    if current_score >= 90:
+        return _HIGH_COLOR
+    if current_score >= 70:
+        return _MID_COLOR
+    return _LOW_COLOR
+
+
+class GradeSection(ctk.CTkFrame):
+    def __init__(self, master, course_grade: dict, assignment_grades: list[dict], **kwargs):
+        super().__init__(master, corner_radius=8, **kwargs)
+        self.grid_columnconfigure(0, weight=1)
+
+        score = course_grade.get("current_score")
+        letter = course_grade.get("current_grade") or "—"
+        header_text = f"{course_grade['course_name']} — {letter} ({score:.1f}%)" if score is not None \
+            else f"{course_grade['course_name']} — {letter}"
+
+        header = ctk.CTkLabel(
+            self,
+            text=header_text,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=_grade_color(score),
+            anchor="w",
+        )
+        header.grid(row=0, column=0, sticky="w", padx=10, pady=(8, 4))
+
+        if not assignment_grades:
+            ctk.CTkLabel(
+                self, text="No graded assignments yet", text_color="gray", anchor="w"
+            ).grid(row=1, column=0, sticky="w", padx=20, pady=(0, 8))
+            return
+
+        for row, assignment in enumerate(assignment_grades, start=1):
+            self._add_assignment_row(row, assignment)
+
+    def _add_assignment_row(self, row: int, assignment: dict) -> None:
+        label = ctk.CTkLabel(
+            self,
+            text=f'{assignment["name"]} — {assignment["score"]}/{assignment["points_possible"]}',
+            font=ctk.CTkFont(size=12),
+            anchor="w",
+            cursor="hand2",
+        )
+        label.grid(row=row, column=0, sticky="w", padx=20, pady=(0, 4))
+        url = assignment.get("html_url")
+        if url:
+            label.bind("<Button-1>", lambda _event, u=url: webbrowser.open(u))
