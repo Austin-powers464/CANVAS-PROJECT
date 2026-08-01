@@ -20,9 +20,10 @@ dpi_awareness.enable()
 from canvas.client import CanvasClient
 from canvas.mode import is_mock_mode
 from core import notifications
-from core.sync import sync_with_canvas
+from core.sync import assignment_key, merge_manual_assignments, sync_with_canvas
 from storage import credentials, database
 from ui import banana_overlay
+from ui.add_manual_assignment_dialog import AddManualAssignmentDialog
 from ui.celebration import celebrate
 from ui.settings_dialog import SettingsDialog
 from ui.tray import TrayIcon
@@ -44,12 +45,15 @@ class CanvasAgentApp:
         # assignment ID space changes out from under us.
         self._known_assignments: dict[int, dict] | None = None
         self._known_graded_ids: set[int] | None = None
+        self._last_canvas_incomplete: list[dict] = []
 
         self.window = MainWindow(
             on_refresh_requested=self.request_refresh,
             on_minimize_to_tray=self.minimize_to_tray,
             on_open_settings=self.open_settings,
             on_test_celebration=self.test_celebration,
+            on_add_manual_assignment=self.open_add_manual_assignment_dialog,
+            on_toggle_manual_complete=self.toggle_manual_assignment_complete,
             always_on_top=self.always_on_top,
         )
 
@@ -89,6 +93,7 @@ class CanvasAgentApp:
                 raise RuntimeError("Canvas URL and access token are required. Open Settings to add them.")
             sync_result = sync_with_canvas(self.client)
             assignments = sync_result["incomplete"]
+            self._last_canvas_incomplete = [a for a in assignments if not a.get("is_manual")]
             newly_completed_names = self._track_completions(assignments)
             if self.notifications_enabled:
                 notifications.check_and_notify(assignments, self.notify_within_hours)
@@ -126,7 +131,7 @@ class CanvasAgentApp:
         """Returns the names of assignments that dropped off the
         incomplete list since the last sync (i.e. got submitted), and
         updates the baseline for next time."""
-        current = {a["canvas_assignment_id"]: a for a in assignments}
+        current = {assignment_key(a): a for a in assignments}
         newly_completed_names = []
         if self._known_assignments is not None:
             completed_ids = self._known_assignments.keys() - current.keys()
@@ -145,6 +150,28 @@ class CanvasAgentApp:
         new_ids = current_ids - self._known_graded_ids
         self._known_graded_ids = current_ids
         return [a for a in assignment_grades if a["canvas_assignment_id"] in new_ids]
+
+    def open_add_manual_assignment_dialog(self) -> None:
+        AddManualAssignmentDialog(self.window, on_add=self.add_manual_assignment)
+
+    def add_manual_assignment(self, name: str, course_name: str | None, due_at: str | None) -> None:
+        database.add_manual_assignment(name, course_name, due_at)
+        self._refresh_local_view()
+
+    def toggle_manual_assignment_complete(self, manual_id: int) -> None:
+        database.mark_manual_assignment_complete(manual_id)
+        self._refresh_local_view()
+
+    def _refresh_local_view(self) -> None:
+        """Re-renders the Assignments tab from the last known Canvas data
+        plus the current manual-assignment list, without hitting the
+        Canvas API -- used right after adding or completing a manual
+        assignment."""
+        merged = merge_manual_assignments(self._last_canvas_incomplete)
+        newly_completed_names = self._track_completions(merged)
+        self.window.after(0, lambda: self.window.set_assignments(merged))
+        if newly_completed_names:
+            self.window.after(0, lambda: self.run_celebration(newly_completed_names))
 
     def _background_loop(self) -> None:
         # First sync happens immediately; then wait, refresh, repeat.
