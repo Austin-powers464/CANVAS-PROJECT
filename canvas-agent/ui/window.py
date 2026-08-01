@@ -7,9 +7,11 @@ from typing import Callable
 
 import customtkinter as ctk
 
+from core.recommendation import recommend
 from ui.assignment_card import AssignmentCard
 from ui.celebration_canvas import CelebrationCanvas
 from ui.grade_section import GradeSection
+from ui.recommendation_card import RecommendationCard
 from ui.slot_machine import SlotMachine, TOTAL_DURATION_MS as SLOT_MACHINE_DURATION_MS
 
 ctk.set_appearance_mode("dark")
@@ -51,6 +53,7 @@ class MainWindow(ctk.CTk):
         self._cached_course_grades: list[dict] = []
         self._cached_assignment_grades: list[dict] = []
         self._active_tab = "Assignments"
+        self._time_available_minutes: int | None = None
 
         self.title("Canvas Assignments")
         self.geometry("380x520")
@@ -181,7 +184,7 @@ class MainWindow(ctk.CTk):
             self.on_top_switch.select()
 
         self.tab_selector = ctk.CTkSegmentedButton(
-            header, values=["Assignments", "Grades"], command=self._handle_tab_change
+            header, values=["Assignments", "Grades", "Recommend"], command=self._handle_tab_change
         )
         self.tab_selector.set("Assignments")
         self.tab_selector.grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
@@ -244,6 +247,8 @@ class MainWindow(ctk.CTk):
 
         if self._active_tab == "Grades":
             self._render_grades()
+        elif self._active_tab == "Recommend":
+            self._render_recommend()
         else:
             self._render_assignments()
 
@@ -293,6 +298,40 @@ class MainWindow(ctk.CTk):
                 course_grade,
                 assignments_by_course.get(course_id, []),
             ).pack(fill="x", pady=4)
+
+    def _render_recommend(self) -> None:
+        self._build_time_available_row()
+
+        recommendation = recommend(
+            self._cached_assignments, self._cached_course_grades, self._time_available_minutes
+        )
+        if recommendation is None:
+            ctk.CTkLabel(
+                self.list_frame,
+                text="Nothing outstanding right now — you're all caught up! \U0001F389",
+                text_color="gray",
+            ).pack(pady=20)
+            return
+
+        RecommendationCard(self.list_frame, recommendation).pack(fill="x", pady=4)
+
+    def _build_time_available_row(self) -> None:
+        row = ctk.CTkFrame(self.list_frame, fg_color="transparent")
+        row.pack(fill="x", pady=(0, 8))
+
+        entry = ctk.CTkEntry(row, width=80, placeholder_text="minutes")
+        entry.pack(side="left", padx=(0, 6))
+        if self._time_available_minutes is not None:
+            entry.insert(0, str(self._time_available_minutes))
+
+        ctk.CTkButton(
+            row, text="Apply", width=60, command=lambda: self._handle_apply_time_available(entry.get())
+        ).pack(side="left")
+
+    def _handle_apply_time_available(self, text: str) -> None:
+        text = text.strip()
+        self._time_available_minutes = int(text) if text.isdigit() else None
+        self._render_active_tab()
 
     def set_status(self, text: str) -> None:
         self.status_label.configure(text=text)
