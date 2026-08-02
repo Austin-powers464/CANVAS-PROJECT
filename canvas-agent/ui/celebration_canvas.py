@@ -13,6 +13,7 @@ from PIL import Image, ImageTk
 
 from ui import banana_overlay
 from ui.animated_gif import load_pil_frames
+from ui.disco_lights import DiscoLights
 
 _COLORS = [
     "#ff5964",  # coral red
@@ -40,6 +41,7 @@ class CelebrationCanvas(tk.Canvas):
         self.bind("<Destroy>", lambda _event: self._stop())
 
         self._setup_gif()
+        self._disco_lights = DiscoLights(self, width, height)
         self._particles = [self._new_particle() for _ in range(_PARTICLE_COUNT)]
         self._animate_confetti()
 
@@ -97,6 +99,7 @@ class CelebrationCanvas(tk.Canvas):
             return
 
         self._elapsed_ms += _CONFETTI_FRAME_MS
+        self._disco_lights.tick(_CONFETTI_FRAME_MS)
         still_spawning = self._elapsed_ms < self._active_ms
         survivors = []
 
