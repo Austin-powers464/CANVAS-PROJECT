@@ -7,12 +7,21 @@ from typing import Callable
 
 import customtkinter as ctk
 
+from resources import resource_path
+
 from core.recommendation import recommend
 from ui.assignment_card import AssignmentCard
 from ui.celebration_canvas import CelebrationCanvas
 from ui.grade_section import GradeSection
 from ui.recommendation_card import RecommendationCard
+from ui.sidebar import Sidebar
 from ui.slot_machine import SlotMachine, TOTAL_DURATION_MS as SLOT_MACHINE_DURATION_MS
+
+_NAV_ITEMS = [
+    ("Assignments", "📋", "Assignments"),
+    ("Grades", "🎓", "Grades"),
+    ("Recommend", "✨", "Recommend"),
+]
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -56,15 +65,14 @@ class MainWindow(ctk.CTk):
         self._time_available_minutes: int | None = None
 
         self.title("Canvas Assignments")
-        self.geometry("380x520")
-        self.minsize(320, 300)
+        self.iconbitmap(resource_path("assets/app_icon.ico"))
+        self.geometry("440x540")
+        self.minsize(340, 320)
         self.attributes("-topmost", always_on_top)
 
         self.protocol("WM_DELETE_WINDOW", self._handle_close)
 
-        self._build_header()
-        self._build_assignment_list()
-        self._build_footer()
+        self._build_layout()
 
         # Lock the window to a screen corner: pin it there now, and snap
         # it back any time something tries to move it (e.g. a drag), while
@@ -111,15 +119,14 @@ class MainWindow(ctk.CTk):
         view: the dancing banana filling the background, a banner naming
         what got completed, and a bonus slot-machine spin -- all inside
         this same window rather than a separate overlay window."""
-        self.header_frame.pack_forget()
-        self.list_frame.pack_forget()
-        self.footer_frame.pack_forget()
+        self.sidebar.grid_remove()
+        self.main_container.grid_remove()
 
         self.update_idletasks()
         width, height = self.winfo_width(), self.winfo_height()
 
         self._celebration_frame = ctk.CTkFrame(self, fg_color="black")
-        self._celebration_frame.pack(fill="both", expand=True)
+        self._celebration_frame.grid(row=0, column=0, columnspan=2, sticky="nsew")
 
         CelebrationCanvas(self._celebration_frame, width=width, height=height, active_ms=SLOT_MACHINE_DURATION_MS).place(
             x=0, y=0, relwidth=1, relheight=1
@@ -145,14 +152,39 @@ class MainWindow(ctk.CTk):
         if self._celebration_frame is not None:
             self._celebration_frame.destroy()
             self._celebration_frame = None
-        self.header_frame.pack(fill="x", padx=10, pady=(10, 0))
-        self.list_frame.pack(fill="both", expand=True, padx=10, pady=10)
-        self.footer_frame.pack(fill="x", padx=10, pady=(0, 10))
+        self.sidebar.grid()
+        self.main_container.grid()
 
     # ---- layout ----------------------------------------------------
 
+    def _build_layout(self) -> None:
+        self.grid_columnconfigure(0, weight=0)
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        self.sidebar = Sidebar(
+            self,
+            items=_NAV_ITEMS,
+            on_select=self._handle_tab_change,
+            initial=self._active_tab,
+            actions=[
+                ("settings", "⚙", "Settings", self._on_open_settings),
+                ("add_manual", "➕", "Add assignment", self._on_add_manual_assignment),
+            ],
+        )
+        self.sidebar.grid(row=0, column=0, sticky="ns", padx=(8, 0), pady=8)
+        self.settings_button = self.sidebar.action_button("settings")
+        self.add_manual_button = self.sidebar.action_button("add_manual")
+
+        self.main_container = ctk.CTkFrame(self, fg_color="transparent")
+        self.main_container.grid(row=0, column=1, sticky="nsew")
+
+        self._build_header()
+        self._build_assignment_list()
+        self._build_footer()
+
     def _build_header(self) -> None:
-        header = ctk.CTkFrame(self, fg_color="transparent")
+        header = ctk.CTkFrame(self.main_container, fg_color="transparent")
         self.header_frame = header
         header.pack(fill="x", padx=10, pady=(10, 0))
         header.grid_columnconfigure(0, weight=1)
@@ -163,38 +195,22 @@ class MainWindow(ctk.CTk):
         self.refresh_button = ctk.CTkButton(header, text="Refresh", width=70, command=self._handle_refresh_click)
         self.refresh_button.grid(row=0, column=1, padx=(4, 0))
 
-        self.settings_button = ctk.CTkButton(
-            header, text="⚙", width=32, fg_color="gray40", command=self._on_open_settings
-        )
-        self.settings_button.grid(row=0, column=2, padx=(4, 0))
-
         self.test_celebration_button = ctk.CTkButton(
             header, text="🎉", width=32, fg_color="gray40", command=self._on_test_celebration
         )
-        self.test_celebration_button.grid(row=0, column=3, padx=(4, 0))
-
-        self.add_manual_button = ctk.CTkButton(
-            header, text="+", width=32, fg_color="gray40", command=self._on_add_manual_assignment
-        )
-        self.add_manual_button.grid(row=0, column=4, padx=(4, 0))
+        self.test_celebration_button.grid(row=0, column=2, padx=(4, 0))
 
         self.on_top_switch = ctk.CTkSwitch(header, text="Always on top", command=self._handle_on_top_toggle)
-        self.on_top_switch.grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        self.on_top_switch.grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
         if self.attributes("-topmost"):
             self.on_top_switch.select()
 
-        self.tab_selector = ctk.CTkSegmentedButton(
-            header, values=["Assignments", "Grades", "Recommend"], command=self._handle_tab_change
-        )
-        self.tab_selector.set("Assignments")
-        self.tab_selector.grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
-
     def _build_assignment_list(self) -> None:
-        self.list_frame = ctk.CTkScrollableFrame(self, label_text="")
+        self.list_frame = ctk.CTkScrollableFrame(self.main_container, label_text="")
         self.list_frame.pack(fill="both", expand=True, padx=10, pady=10)
 
     def _build_footer(self) -> None:
-        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer = ctk.CTkFrame(self.main_container, fg_color="transparent")
         self.footer_frame = footer
         footer.pack(fill="x", padx=10, pady=(0, 10))
 
@@ -239,6 +255,7 @@ class MainWindow(ctk.CTk):
 
     def _handle_tab_change(self, value: str) -> None:
         self._active_tab = value
+        self.sidebar.set_active(value)
         self._render_active_tab()
 
     def _render_active_tab(self) -> None:
